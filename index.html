@@ -183,39 +183,59 @@ function musicTick(){if(!AC||!music.song)return;const s=music.song,dt=60/(s.bpm*
 
 /* ---------------- SPRITES ---------------- */
 function cnv(w=16,h=16){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.imageSmoothingEnabled=false;return[c,x];}
-function mk(rows,pal,sc=1){const h=rows.length,w=Math.max(...rows.map(r=>r.length));const[c,x]=cnv(w*sc,h*sc);for(let j=0;j<h;j++)for(let i=0;i<rows[j].length;i++){const ch=rows[j][i];if(ch!=='.'&&pal[ch]){x.fillStyle=pal[ch];x.fillRect(i*sc,j*sc,sc,sc);}}return c;}
+function mk(rows,pal,sc=1){const h=rows.length,w=Math.max(...rows.map(r=>r.length));const[c,x]=cnv(w*sc,h*sc);for(let j=0;j<h;j++)for(let i=0;i<rows[j].length;i++){const ch=rows[j][i];if(ch!=='.'&&pal[ch]){x.fillStyle=pal[ch];x.fillRect(i*sc,j*sc,sc,sc);}}return enhance(c,pal.__hand);}
+// Colour ramps with hue shifting: shadows lean cool (blue/purple), highlights lean warm (yellow).
+function hx2(c){c=c.replace('#','');if(c.length===3)c=c.split('').map(v=>v+v).join('');const n=parseInt(c,16);return[(n>>16)&255,(n>>8)&255,n&255];}
+function rgb2hsl(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0,s=0;const l=(mx+mn)/2;if(mx!==mn){const d=mx-mn;s=l>0.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;}return[h,s,l];}
+function hsl2rgb(h,s,l){h=(((h%360)+360)%360)/360;if(s===0){const v=Math.round(l*255);return[v,v,v];}const q=l<0.5?l*(1+s):l+s-l*s,p=2*l-q;const f=t=>{t=(t+1)%1;return t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p;};return[f(h+1/3),f(h),f(h-1/3)].map(v=>Math.round(v*255));}
+function towardH(h,t,a){const d=((t-h+540)%360)-180;return h+Math.sign(d)*Math.min(Math.abs(d),a);}
+function shiftRGB(r,g,b,dl,hueT,ha,ds){let[h,s,l]=rgb2hsl(r,g,b);if(s<0.06){h=hueT;s=Math.max(s,0.1);}h=towardH(h,hueT,ha);s=Math.min(1,Math.max(0,s+ds));l=Math.min(1,Math.max(0,dl(l)));return hsl2rgb(h,s,l);}
+const toHex=a=>'#'+a.map(v=>v.toString(16).padStart(2,'0')).join('');
+function shd(c){const[r,g,b]=hx2(c);return toHex(shiftRGB(r,g,b,l=>l*0.66,250,16,0.06));}
+function lit(c){const[r,g,b]=hx2(c);return toHex(shiftRGB(r,g,b,l=>l+(1-l)*0.42,55,12,-0.04));}
+// Palette helper for hand-drawn sprites: each capital letter gets an automatic shadow tone (same letter, lower case).
+function ramp(base,lights={}){const p=Object.assign({},base);for(const k in base)if(/^[A-Z]$/.test(k)){const lk=k.toLowerCase();if(!(lk in base))p[lk]=shd(base[k]);}for(const k in lights)p[k]=lit(base[lights[k]]);p.__hand=1;return p;}
+// Outline in a deep tint of the colour it touches. Sprites not yet hand-shaded also get light from the top-left.
+function enhance(c,hand){const x=c.getContext('2d'),w=c.width,h=c.height;if(w<4||h<4)return c;const d=x.getImageData(0,0,w,h),s=d.data,o=new Uint8ClampedArray(s),cache={};
+ const op=(i,j)=>i>=0&&j>=0&&i<w&&j<h&&s[(j*w+i)*4+3]>0;
+ const tone=(k,t)=>{const key=s[k]+','+s[k+1]+','+s[k+2]+','+t;let v=cache[key];if(!v)v=cache[key]=t===2?shiftRGB(s[k],s[k+1],s[k+2],l=>Math.min(l*0.3,0.17),265,30,0.1):t===1?shiftRGB(s[k],s[k+1],s[k+2],l=>l+(1-l)*0.22,55,6,0):shiftRGB(s[k],s[k+1],s[k+2],l=>l*0.78,250,10,0.04);return v;};
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const k=(j*w+i)*4;
+  if(s[k+3]>0){if(hand)continue;let t=0;if(!op(i,j-1)||!op(i-1,j))t=1;if(!op(i,j+1)||!op(i+1,j))t=-1;if(t){const v=tone(k,t);o[k]=v[0];o[k+1]=v[1];o[k+2]=v[2];}}
+  else{let nb=-1;for(const[a,b]of[[0,1],[0,-1],[-1,0],[1,0]])if(op(i+a,j+b)){nb=((j+b)*w+i+a)*4;break;}
+   if(nb>=0){const v=tone(nb,2);o[k]=v[0];o[k+1]=v[1];o[k+2]=v[2];o[k+3]=255;}}}
+ d.data.set(o);x.putImageData(d,0,0);return c;}
 function flipC(c){const[d,x]=cnv(c.width,c.height);x.translate(c.width,0);x.scale(-1,1);x.drawImage(c,0,0);return d;}
 function pair(rows,pal,sc){const a=mk(rows,pal,sc);return[a,flipC(a)];}
 
-const HS_HEAD=["......LL........",".....LLL........","....HHHHHH......","...HHHHHHHHHH...","...KKKKKDKK.....","..KKKKKKDKKK....","..KKKKKKKKKK....","...KKKKKKK......"];
+const HS_HEAD=[".......Ll.......",".....iHHHh......","....iHHHHHHh....","...hHHHHHHHHHhh.","...BBKKKKDKKk...","...BKKKKKDKKKk..","...BkKKKKKKKKK..","....kkKKKKKkk..."];
 const HS_BODY={
- stand:["....RRRRRR......","...TTRRTTT......","..KTTTTTTTK.....","..KTTTTTTTK.....","....TTTTTT......","....TT..TT......","...OOO..OOO.....","...OOO..OOO....."],
- walk1:["....RRRRRR......","...TTRRTTTK.....","..KTTTTTTTK.....","...TTTTTTT......","...TTTTTTT......","..TT....TTT.....",".OOO.....OOO....",".OO.......OO...."],
- walk2:["....RRRRRR......","..KTTRRTTT......","..KTTTTTTT......","...TTTTTTTK.....","....TTTTT.......",".....TTT........","....OOOO........","....OOO........."],
- jump:["....RRRRRR..K...","...TTRRTTTTK....","..KTTTTTTTT.....",".K.TTTTTTT......","...TTTTTTT......","..TTT...TTT.....",".OOO.....OO.....",".OO......OO....."],
- skid:["...RRRRRR.......","..TTRRTTTT......",".KTTTTTTTTK.....","..TTTTTTTTK.....","...TTTTTT.......","...TT..TTT......","..OOO...OOO.....",".OOO.....OOO...."],
+ stand:["....rRRRRRr.....","...uTTRRTTt.....","..KuTTTTTTtK....","..kuTTYTTTtk....","...tTTTTTTt.....","....TTt.TTt.....","...OOOo.OOOo....","...oooo.oooo...."],
+ walk1:["....rRRRRRr.....","...uTTRRTTtK....","..KuTTTTTTtk....","...uTTYTTTt.....","...tTTTTTTt.....","..TTt....TTt....",".OOOo.....OOOo..",".ooo.......ooo.."],
+ walk2:["....rRRRRRr.....","..KuTTRRTTt.....","..kuTTTTTTt.....","...uTTYTTTtK....","....tTTTTTt.....",".....TTTt.......","....OOOOo.......","....oooo........"],
+ jump:["....rRRRRRr.Kk..","...uTTRRTTTtk...","..KuTTTTTTTt....",".k.uTTYTTTt.....","...tTTTTTTt.....","..TTt...TTt.....",".OOOo.....OOo...",".ooo......oo...."],
+ skid:["...rRRRRRr......","..uTTRRTTTt.....",".KuTTTTTTTtK....","..uTTYTTTTtk....","...tTTTTTt......","...TTt..TTt.....","..OOOo...OOOo...",".oooo.....oooo.."],
 };
-const HS_DIE=["......LL........",".....LLL........","....HHHHHH......","..HHHHHHHHHH....","..KKDKKKKDKK....","..KKDKKKKDKK....","..KKKKKKKKKK....","K..KKKDDKKK..K..","KK.RRRRRRRR.KK..",".KTTTTTTTTTTK...","..TTTTTTTTTT....","...TTTTTTTT.....","...TTT..TTT.....","...TTT..TTT.....","..OOOO..OOOO....","..OOOO..OOOO...."];
-const HB_HEAD=[".......LL.......","......LLL.......",".....LLL........","....HHHHHHH.....","...HHHHHHHHH....","..HHHHHHHHHHHH..","...KKKKKKDKK....","..KKKKKKKDKKK...","..KKKKKKKDKKK...","..KKKKKKKKKKK...","...KKKKKKKKK....","....KKKKKKK....."];
-const HB_TORSO=["....RRRRRRR.....","...RRRRRRRRR....","...TTTTRRTTT....","..TTTTTTTTTTT...",".TTTTTTTTTTTTT..",".KTTTTTTTTTTTK..",".KKTTTTTTTTTKK..","..K.TTTTTTT.K...","....YYYYYYY.....","....TTTTTTT.....","....TTTTTTT.....","....TTTTTTT....."];
-const HB_TORSOJ=["....RRRRRRR.K...","...RRRRRRRRRK...","...TTTTRRTTTK...","..TTTTTTTTTT....",".KTTTTTTTTTT....",".KTTTTTTTTTT....","..TTTTTTTTTT....","...TTTTTTTTT....","....YYYYYYY.....","....TTTTTTT.....","....TTTTTTT.....","....TTTTTTT....."];
+const HS_DIE=["......Ll........",".....iHHHh......","...iHHHHHHHh....","..hHHHHHHHHHh...","..BKDKKKKDKB....","..BKDKKKKDKB....","..kKKKKKKKKk....","K..kKKDDKKk..K..","KK.rRRRRRRRr.KK.",".kuTTTTTTTTTtk..","..uTTTTTTTTt....","...tTTTTTTt.....","...TTt..TTt.....","...TTt..TTt.....","..OOOo..OOOo....","..oooo..oooo...."];
+const HB_HEAD=["........L.......","......LLl.......",".....Lll........","....iiHHHHh.....","...iHHHHHHHHh...","..hHHHHHHHHHHHhh","...BBKKKKKDKk...","..BBBKKKKKDKKk..","..BBkKKKKKKKKKK.","..BkKKKKKKKDk...","...kKKKKKKKKk...","....kkKKKKkk...."];
+const HB_TORSO=["....rRRRRRRr....","...rRRRRRRRRr...","...uTTTRRTTTt...","..uTTTTTTTTTTt..",".uTTTuTTTTTTTtt.",".KTTTuTTTTTTTtK.",".KKTTTTTTTTTtKk.","..k.tTTTTTTt.k..","....oOOYYOOo....","....TTTTTTTt....","....uTTTTTTt....","....TTTTTTtt...."];
+const HB_TORSOJ=["....rRRRRRRr.Kk.","...rRRRRRRRRrKk.","...uTTTRRTTTtk..","..uTTTTTTTTTt...",".KuTTTTTTTTTt...",".KuTTTTTTTTTt...","..uTTTTTTTTTt...","...tTTTTTTTt....","....oOOYYOOo....","....TTTTTTTt....","....uTTTTTTt....","....TTTTTTtt...."];
 const HB_LEGS={
- stand:["....TTT.TTT.....","....TTT.TTT.....","....TTT.TTT.....","....TTT.TTT.....","...OOOO.OOOO....","...OOOO.OOOO....","..OOOOO.OOOOO...","..OOOOO.OOOOO..."],
- walk1:["...TTT...TTT....","..TTT.....TTT...","..TTT.....TTT...",".TTT.......TTT..",".OOOO......OOOO.","OOOOO......OOOO.","OOOO........OOO.","................"],
- walk2:[".....TTTTT......",".....TTTT.......","......TTT.......","......TTT.......",".....OOOO.......",".....OOOOO......","....OOOOOO......","....OOOOO......."],
- jump:["...TTT...TTTT...","..TTT.....TTTT..",".TTT.......OOOO.",".OOOO......OOOO.","OOOO............","OOO.............","................","................"],
- skid:["...TTTT..TTT....","..TTTT....TTT...",".TTTT......TTT..",".TTT.......TTT..","OOOO.......OOOO.","OOOO........OOOO","OOO.........OOO.","................"],
-};
-const EMPTY16="................";
+ stand:["....TTt.TTt.....","....TTt.TTt.....","....TTt.TTt.....","....ttt.ttt.....","...OOOo.OOOo....","...OOOo.OOOo....","..OOOOo.OOOOo...","..ooooo.ooooo..."],
+ walk1:["...TTt...TTt....","..TTt.....TTt...","..TTt.....TTt...",".TTt.......Ttt..",".OOOo......OOOo.","OOOOo......OOOo.","oooo........ooo.","................"],
+ walk2:[".....TTTTt......",".....TTTt.......","......TTt.......","......ttt.......",".....OOOo.......",".....OOOOo......","....OOOOOo......","....ooooo......."],
+ jump:["...TTt...TTTt...","..TTt.....TTTt..",".TTt.......OOOo.",".OOOo......OOoo.","OOOo............","ooo.............","................","................"],
+ skid:["...TTTt..TTt....","..TTTt....TTt...",".TTTt......TTt..",".ttt.......ttt..","OOOo.......OOOo.","OOOo........OOOo","ooo.........ooo.","................"],
+};const EMPTY16="................";
 function heroSet(pal){
+ pal=ramp(pal,{i:'H',u:'T'});
  const s={},b={};
  for(const k in HS_BODY)s[k]=pair(HS_HEAD.concat(HS_BODY[k]),pal);
  s.die=pair(HS_DIE,pal);
  for(const k in HB_LEGS)b[k]=pair(HB_HEAD.concat(k==='jump'?HB_TORSOJ:HB_TORSO,HB_LEGS[k]),pal);
- b.crouch=pair(Array(10).fill(EMPTY16).concat(HB_HEAD,HB_TORSO.slice(0,6),["..OOOOOOOOOOO...","..OOOOO.OOOOO...","..OOOOO.OOOOO...","..OOOOO.OOOOO..."]),pal);
+ b.crouch=pair(Array(10).fill(EMPTY16).concat(HB_HEAD,HB_TORSO.slice(0,6),["..OOOOOOOOOOo...","..OOOOo.OOOOo...","..OOOOo.OOOOo...","..ooooo.ooooo..."]),pal);
  return{s,b};
 }
-const HPAL={L:'#4cc34a',H:'#0a5cff',K:'#f7c89b',D:'#1a1a2a',R:'#f2c230',T:'#1e9bff',O:'#6b3a1e',Y:'#f2c230',W:'#fff'};
+const HPAL={L:'#4cc34a',H:'#0a5cff',K:'#f7c89b',B:'#7a4420',D:'#1a1a2a',R:'#f2c230',T:'#1e9bff',O:'#6b3a1e',Y:'#f2c230',W:'#fff'};
 const CHARS=[{name:'PIP',set:heroSet(HPAL)},{name:'POPPY',set:heroSet(Object.assign({},HPAL,{H:'#8a1620',T:'#d8342a',R:'#ffffff',Y:'#ffffff'}))}];
 let curChar=0;try{curChar=(+(localStorage.getItem('brambleDash.char')||0))%2||0;}catch(e){}
 function setChar(i){curChar=i;try{localStorage.setItem('brambleDash.char',String(i));}catch(e){}}
@@ -226,21 +246,18 @@ for(let i=0;i<4;i++)HERO.star.push(heroSet(Object.assign({},HPAL,{T:STARC[i],H:S
 
 const SPR={};
 (function buildSprites(){
- const mudP={M:'#9a5a2a',m:'#5e3414',W:'#fff',D:'#111',F:'#2a1608'};
- const mudTop=["................","................","......MMMM......","....MMMMMMMM....","...MMMMMMMMMM...","..MMMMMMMMMMMM..","..MDDMMMMMMDDM..",".MMWDDMMMMDDWMM.",".MMWWDMMMMDWWMM.",".MMMMMMMMMMMMMM.",".MMMMmmmmmmMMMM.","..MMmWmWWmWmMM..","...MMMMMMMMMM..."];
- SPR.mud=[pair(mudTop.concat(["....FFF..FFF....","...FFFFF.FFFF...","...FFFF...FFF..."]),mudP),pair(mudTop.concat(["....FFF..FFF....","...FFFF.FFFFF...","...FFF...FFFF..."]),mudP)];
- SPR.mudFlat=pair(Array(9).fill(EMPTY16).concat(["...MMMMMMMMMM...","..MMMMMMMMMMMM..",".MMDDWMMMMWDDMM.","MMMMMMMMMMMMMMMM",".MmmmmmmmmmmmmM.","..FFFF....FFFF..","..FFF......FFF.."]),mudP);
- const shTop=["................","................","....SSSSS.......","...ShhSSSSS.....","..ShhSSSSSSS....","..SShSSSSSSSS...",".SSSSSSSSSSSSKK.",".SSSSSSSSSSSKWDK",".SSSSSSSSSSSKKKK",".rrrrrrrrrrrKKK.","..KKKKKKKKKKKK.."];
- const shell=Array(5).fill(EMPTY16).concat([".....SSSSSS.....","...SShhSSSSSS...","..SShhSSSSSSSS..","..SShSSSSSSSSS..",".SSSSSSSSSSSSSS.",".SSSSSSSSSSSSSS.",".rrrrrrrrrrrrrr.","..rDDDDDDDDDDr..","...rrrrrrrrrr...","................"]);
- const mkShell=(S,h)=>{const p={S,h,r:'#f0e0a0',K:'#f0c040',W:'#fff',D:'#111'};return{w:[pair(shTop.concat(["...KK.....KK....","..KKK....KKK....","..KKK....KKK....","................","................"]),p),pair(shTop.concat(["....KK...KK.....","....KKK..KKK....","...KKK..KKK.....","................","................"]),p)],shell:pair(shell,p)};};
- SPR.shG=mkShell('#2f9e44','#9fe89a');SPR.shR=mkShell('#d0342c','#ff9a8a');
- // fix shellback walk sprites so feet touch bottom: shift down 3 rows
- for(const S of [SPR.shG,SPR.shR])S.w=S.w.map(pr=>pr.map(c=>{const[d,x]=cnv(16,16);x.drawImage(c,0,3);return d;}));
- SPR.wing=pair(["..WW....","WWWWW...","WWWWWW..",".WWWWWW.","..WWWWW.","...WWW.."],{W:'#ffffff'});
- const thP={P:'#f0e8ff',p:'#7a3ab0',W:'#fff',D:'#111',O:'#3a1a50'};
- const thTop=[".......P........","...P...P...P....","....PpppppP.....","..PpppppppppP...","...pppppppppp...",".PppWDppppWDppP.","..ppWDppppWDpp..","PpppppppppppppP.","..pppppppppppp..",".PpppDDDDDDpppP.","..pppppppppppp..","...Ppppppppp.P..","....pppppppp...."];
- SPR.thistle=[pair(thTop.concat(["..P..OO..OO..P..",".....OO..OO.....","....OOO..OOO...."]),thP),pair(thTop.concat(["..P.OO....OO.P..","....OO....OO....","...OOO....OOO..."]),thP)];
- const snP={R:'#9a2ad0',W:'#fff',G:'#2a8a3a',L:'#4cc34a'};
+ const mudP=ramp({M:'#a8642e',W:'#fff',D:'#1a0a10',G:'#4cc34a'},{n:'M'});
+ const mudTop=["................","........G.......",".......Gg.......",".....nnMMMm.....","...nnMMMMMMMm...","..nMMMMMMMMMMm..","..nMWWMMMMWWMm..",".nMWWDMMMWWDMMm.",".MMWWDMMMWWDMMm.",".MMMMMMMMMMMMMm.",".MMMMMmmmMMMMmm.",".mMMMMMMMMMMmmm.","..mMmMMMmMMmmm.."];
+ SPR.mud=[pair(mudTop.concat(["..mm.mMm..mMm...","...m..mm...m....",".......m........"]),mudP),pair(mudTop.concat(["...mMm..mMm.mm..","....m...mm..m...","........m......."]),mudP)];
+ SPR.mudFlat=pair(Array(9).fill(EMPTY16).concat(["......Gg........","...nnMMMMMMMm...","..nMWDMMMMWDMm..","nMMMMMMMMMMMMMMm",".mMMMMMMMMMMMMm.","..mmmmmmmmmmmm..","...m..m..m..m..."]),mudP);
+ const shTop=["................","................","....hhSSs.......","...hhSSSSss.....","..hSSsSSSSss....","..hSsSSSsSSss...",".hSSSsSSSsSSsKK.",".SSSsSSSsSSSsKWD",".sSSSSSSSSSSsKKk",".CCCCCCCCCCCcKKk","..cccccccccckk.."];
+ const shell=Array(5).fill(EMPTY16).concat([".....hhSSs......","...hhSSSSSss....","..hSSsSSSSsSs...","..hSsSSSSsSSs...",".hSSSsSSSsSSSs..",".SSSSsSSSsSSSss.",".CCCCCCCCCCCCcc.","..cDDDDDDDDDDc..","...cccccccccc...","................"]);
+ const mkShell=(S)=>{const p=ramp({S,C:'#f4e4a8',K:'#e8c040',W:'#fff',D:'#111'},{h:'S'});return{w:[pair(shTop.concat(["...KK.....KK....","..KKk....KKk....","..kkk....kkk....","................","................"]),p),pair(shTop.concat(["....KK...KK.....","....KKk..KKk....","...kkk..kkk.....","................","................"]),p)],shell:pair(shell,p)};};
+ SPR.shG=mkShell('#2f9e44');SPR.shR=mkShell('#d0342c');
+ for(const S of [SPR.shG,SPR.shR])S.w=S.w.map(pr=>pr.map(c=>{const[d,x]=cnv(16,16);x.drawImage(c,0,3);return d;})); SPR.wing=pair(["..WW....","WWWWW...","WWWWWW..",".WWWWWW.","..WWWWW.","...WWW.."],{W:'#ffffff'});
+ const thP=ramp({P:'#f4ecff',B:'#8a40c8',W:'#fff',D:'#1a0a24',O:'#3a1a50'},{n:'B'});
+ const thTop=[".......P........","...P...P...P....","....PnnBBBp.....","..PnnBBBBBBbP...","...nBBBBBBBBb...",".PnBWDBBBBWDbbp.","..BBWDBBBBWDbb..","PnBBBBBBBBBBBbbp","..BBBBBBBBBBbb..",".pBBBDDDDDDBbbp.","..bBBBBBBBBBbb..","...pbBBBBBbb.p..","....bbbbbbbb...."];
+ SPR.thistle=[pair(thTop.concat(["..p..OO..OO..p..",".....OO..OO.....","....OOo..OOo...."]),thP),pair(thTop.concat(["..p.OO....OO.p..","....OO....OO....","...OOo....OOo..."]),thP)]; const snP={R:'#9a2ad0',W:'#fff',G:'#2a8a3a',L:'#4cc34a'};
  const snStem=["......GGGG......","..LL..GGGG..LL..",".LLLL.GGGG.LLLL.","LLLLLLGGGGLLLLLL",".LLLLLGGGGLLLLL.","..LLL.GGGG.LLL..","......GGGG......","......GGGG......","......GGGG......","......GGGG......","......GGGG......","......GGGG......"];
  SPR.snap=[pair(["..R..........R..",".RRR.RR..RR.RRR.",".RRRRRRRRRRRRRR.","RRRWRRRWWRRRWRRR","RRRRRRRRRRRRRRRR","RWRWRWRWRWRWRWRW","................","WRWRWRWRWRWRWRWR","RRRRRRRRRRRRRRRR",".RRRRRRRRRRRRRR.","..RRRRRRRRRRRR..","....RRRRRRRR...."].concat(snStem),snP),
   pair(["................","..R..........R..",".RRR.RR..RR.RRR.",".RRRRRRRRRRRRRR.","RRRWRRRWWRRRWRRR","RRRRRRRRRRRRRRRR","RWRWRWRWRWRWRWRW","RRRRRRRRRRRRRRRR",".RRRRRRRRRRRRRR.","..RRRRRRRRRRRR..","....RRRRRRRR....","................"].concat(snStem),snP)];
@@ -251,10 +268,9 @@ const SPR={};
  const jeTop=[".....JJJJJJ.....","...JJjjjjjjJJ...","..JjjjjjjjjjjJ..","..JjWDjjjjWDjJ..",".JjjjjjjjjjjjjJ.",".JJJJJJJJJJJJJJ."];
  SPR.jelly=[pair(jeTop.concat(["..J..J.JJ.J..J..","..J..J..J.J..J..","..J...J.J..J..J.","...J..J.J..J.J..","...J...J....J...","..J....J....J..."]),jeP),pair(jeTop.concat(["..J..J.JJ.J..J..","..J..J.J..J..J..",".J..J..J...J..J.",".J..J...J..J..J.","..J..J..J...J...","..J..J...J..J..."]),jeP)];
  SPR.ball=pair(["................",".....BBBBBB.....","...BBBBBBBBBB...","..BBWWBBBBBBBB..",".BBWWBBBBBBBBBB.",".BBWBBBBBBBBBBB.","BBBBBBRRRBBBBBBB","BBBBBRRDRBBBBBBB","BBBBBRRRRBBBBBBB","BBBBBBBBBBBBBBBB",".BBBBBBBBBBBBBB.",".BBBBBBBBBBBBBB.","..BBBBBBBBBBBB..","...BBBBBBBBBB...",".....BBBBBB.....","................"],{B:'#2a2a34',W:'#9a9ab0',R:'#f04020',D:'#fff'});
- const buP={W:'#d0f0ff',Y:'#f0c020',D:'#222'};
- const buBody=["....YYYYYYY.....","...YDDYYDDYY....","..YYYYYYYYYYY...","..DDDDDDDDDDD...","..YYYYYYYYYYYD..","..DDDDDDDDDDDD..","..YYYYYYYYYYYDD.","...YYYYYYYYY....","....D.....D.....","...D.......D...."];
- SPR.buzz=[pair(["....WW...WW.....","...WWWW.WWWW....","...WWWW.WWWW....","....WW...WW....."].concat(buBody),buP),pair(["................","..WWWW...WWWW...",".WWWWW...WWWWW..","................"].concat(buBody),buP)];
- const boP={G:'#b0302a',g:'#f0c080',H:'#f0f0e0',S:'#e8e8e8',W:'#fff',D:'#111',T:'#fff',C:'#f0f0e0'};
+ const buP=ramp({W:'#e4f6ff',Y:'#f8c828',D:'#2a1a10'},{n:'Y'});
+ const buBody=["....nYYYYYy.....","...nYWDYYWDy....","..nYYYYYYYYYy...","..DDDDDDDDDDd...","..YYYYYYYYYYyD..","..DDDDDDDDDDDd..","..yYYYYYYYYyDD.","...yyYYYYYy.....","....D.....D.....","...D.......D...."];
+ SPR.buzz=[pair(["....WW...WW.....","...WwWW.WwWW....","...WWWw.WWWw....","....ww...ww....."].concat(buBody),buP),pair(["................","..WWWW...WWWW...",".WWWWWw..WWWWWw.","..wwww...wwww..."].concat(buBody),buP)]; const boP={G:'#b0302a',g:'#f0c080',H:'#f0f0e0',S:'#e8e8e8',W:'#fff',D:'#111',T:'#fff',C:'#f0f0e0'};
  SPR.boss=[pair(["..H.........H...","..HH.......HH...","...HGGGGGGGH....","..GGGGGGGGGGG...",".GGWDGGGGWDGGG..",".GGWWGGGGWWGGGS.","GGGGGGGGGGGGGGSS","GTWTWTWTWGGGGSSS","GGGGGGGGGGGGGSSS",".GGGGGGGGGGGSSSS","..gggggggggSSSS.","..ggggggggggSS..","...gggggggggg...","..GGG....GGG....",".GGGG....GGGG...",".CC.C....C.CC..."],boP,2),
   pair(["..H.........H...","..HH.......HH...","...HGGGGGGGH....","..GGGGGGGGGGG...",".GGWDGGGGWDGGG..",".GGWWGGGGWWGGGS.","GTWTWTWTWGGGGGSS","D.........GGGSSS","GTWTWTWTWGGGGSSS",".GGGGGGGGGGGSSSS","..gggggggggSSSS.","..ggggggggggSS..","...gggggggggg...","...GGG..GGG.....","..GGGG..GGGG....","..CC.C..C.CC...."],boP,2)];
  SPR.fire=[mk(["..YYYY..",".YOOOOY.","YOOWWOOY","YOWWWWOY","YOWWWWOY","YOOWWOOY",".YOOOOY.","..YYYY.."],{Y:'#f8d030',O:'#f07010',W:'#fff8c0'}),mk(["...YY...","..YOOY..",".YOWWOY.","YOWWWWOY","YOWWWWOY",".YOWWOY.","..YOOY..","...YY..."],{Y:'#f8d030',O:'#f07010',W:'#fff8c0'})];
@@ -300,11 +316,14 @@ function getTiles(key,kind){const k=key+kind;if(tileSets[k])return tileSets[k];c
   if(kind==='castle'){F_(x,P.g1,0,0,16,16);F_(x,P.g3,0,7,16,1);F_(x,P.g3,0,15,16,1);F_(x,P.g3,7,0,1,7);F_(x,P.g3,15,8,1,7);F_(x,P.gL,0,0,7,1);F_(x,P.gL,8,8,7,1);F_(x,P.g2,0,6,7,1);F_(x,P.g2,8,14,7,1);}
   else if(kind==='under'){F_(x,P.g1,0,0,16,16);F_(x,P.g2,0,15,16,1);F_(x,P.g2,15,0,1,16);F_(x,P.gL,0,0,15,1);F_(x,P.gL,0,0,1,15);F_(x,P.g2,4,5,5,1);F_(x,P.g2,8,5,1,4);F_(x,P.g3,10,11,3,1);F_(x,P.gL,3,10,2,1);}
   else if(kind==='water'){F_(x,P.g1,0,0,16,16);F_(x,P.g2,2,5,4,1);F_(x,P.g2,9,9,5,1);F_(x,P.g2,4,13,3,1);F_(x,P.gL,11,3,2,1);F_(x,P.g3,7,7,1,1);if(top){F_(x,P.gL,0,0,16,2);F_(x,'#f06a8a',3,0,2,1);}}
-  else{F_(x,P.g1,0,0,16,16);F_(x,P.g2,3,5,2,1);F_(x,P.g2,10,9,3,1);F_(x,P.g2,6,12,1,2);F_(x,P.g3,13,3,1,1);F_(x,P.g3,2,11,1,1);F_(x,P.gL,8,2,1,1);F_(x,P.gL,12,13,1,1);
-   if(top){F_(x,P.grass,0,0,16,4);F_(x,P.grassD,0,4,16,1);for(let i=0;i<16;i+=3)F_(x,P.grassD,i,5,1,1);F_(x,P.treeL,2,1,1,1);F_(x,P.treeL,9,1,1,1);}}
+  else{F_(x,P.g1,0,0,16,16);
+   for(let j=0;j<16;j++)for(let i=0;i<16;i++){const n=hsh(i*31+j*17+5);if(n<0.08)F_(x,P.g2,i,j,1,1);else if(n>0.97)F_(x,P.gL,i,j,1,1);}
+   for(const[a,b,w]of[[2,7,3],[10,11,3],[12,3,2]]){F_(x,P.g2,a,b,w,1);F_(x,P.g3,a+1,b+1,w-1,1);F_(x,P.gL,a,b-1,w-1,1);}
+   if(top){const bl=[4,5,3,6,4,5,3,4,6,4,5,3,5,4,6,4];for(let i=0;i<16;i++){const hb=bl[i];F_(x,P.grass,i,0,1,hb);F_(x,mixC(P.grass,'#ffffff',0.35),i,Math.max(0,6-hb-2),1,1);F_(x,P.grassD,i,hb,1,1);if(i%4===1)F_(x,P.grassD,i,hb+1,1,1);}
+    F_(x,mixC(P.grass,'#ffffff',0.5),2,1,1,1);F_(x,mixC(P.grass,'#ffffff',0.5),11,1,1,1);F_(x,'#f8e060',6,0,1,1);F_(x,'#f06a8a',13,1,1,1);}}
   return c;};
  t.ground=grd(false);t.groundTop=grd(true);
- [c,x]=cnv();F_(x,P.mortar,0,0,16,16);const br=(X,Y,W)=>{F_(x,P.brick,X,Y,W,7);F_(x,P.brickL,X,Y,W,1);F_(x,P.brickD,X,Y+6,W,1);};br(0,0,7);br(8,0,8);br(0,8,3);br(4,8,7);br(12,8,4);t.brick=c;
+ [c,x]=cnv();F_(x,P.mortar,0,0,16,16);const br=(X,Y,W)=>{F_(x,P.brick,X,Y,W,7);F_(x,P.brickL,X,Y,W,1);F_(x,P.brickL,X,Y,1,6);F_(x,P.brickD,X,Y+6,W,1);F_(x,P.brickD,X+W-1,Y+1,1,6);if(W>3){F_(x,P.brickD,X+2,Y+3,1,1);F_(x,P.brickL,X+W-3,Y+2,1,1);F_(x,mixC(P.brick,P.brickD,0.5),X+1,Y+4,W-2,1);}};br(0,0,7);br(8,0,8);br(0,8,3);br(4,8,7);br(12,8,4);t.brick=c;
  t.q=['#f0b030','#f8c850','#e09820'].map(col=>{[c,x]=cnv();F_(x,'#6a3a0a',0,0,16,16);F_(x,col,1,1,14,14);F_(x,'#fff0c0',1,1,14,1);F_(x,'#fff0c0',1,1,1,14);F_(x,'#b06a10',1,14,14,1);F_(x,'#b06a10',14,1,1,14);for(const[a,b]of[[2,2],[13,2],[2,13],[13,13]])F_(x,'#6a3a0a',a,b,1,1);F_(x,'#6a3a0a',7,3,2,10);F_(x,'#6a3a0a',3,7,10,2);F_(x,'#6a3a0a',6,6,4,4);F_(x,'#ffffff',7,4,2,8);F_(x,'#ffffff',4,7,8,2);F_(x,'#fff8a0',7,7,2,2);return c;});
  [c,x]=cnv();F_(x,'#4a2a0a',0,0,16,16);F_(x,'#9a6a3a',1,1,14,14);F_(x,'#6a4220',1,13,14,2);for(const[a,b]of[[2,2],[12,2],[2,11],[12,11]])F_(x,'#4a2a0a',a,b,2,2);t.used=c;
  [c,x]=cnv();F_(x,P.hard,0,0,16,16);F_(x,P.hardL,0,0,16,2);F_(x,P.hardL,0,0,2,16);F_(x,P.hardD,0,14,16,2);F_(x,P.hardD,14,0,2,16);F_(x,P.hardD,4,4,8,1);F_(x,P.hardL,4,11,8,1);t.hard=c;
@@ -643,7 +662,7 @@ function updFireballs(){
  fbs=fbs.filter(f=>!f.dead);}
 function updPlats(){for(const pl of A.plats){const ox=pl.x,oy=pl.y;if(pl.type==='h'){pl.x+=pl.spd*pl.dir;if(pl.x>=pl.max){pl.x=pl.max;pl.dir=-1;}if(pl.x<=pl.min){pl.x=pl.min;pl.dir=1;}}else{pl.y+=pl.spd*pl.dir;if(pl.y>=pl.max){pl.y=pl.max;pl.dir=-1;}if(pl.y<=pl.min){pl.y=pl.min;pl.dir=1;}}pl.dx=pl.x-ox;pl.dy=pl.y-oy;}}
 function updBars(){const p=player;for(const b of A.bars){b.a+=b.s;if(p.dying||p.flag)continue;for(let i=1;i<b.n;i++){const x=b.cx+Math.cos(b.a)*i*8,y=b.cy+Math.sin(b.a)*i*8;if(x>p.x-3&&x<p.x+p.w+3&&y>p.y-3&&y<p.y+p.h+3){hurtPlayer();break;}}}}
-function updParts(){for(const q of parts){q.t++;if(q.type==='debris'){q.vy+=0.3;q.x+=q.vx;q.y+=q.vy;if(q.y>260)q.dead=true;}else if(q.type==='coin'){q.vy+=0.35;q.y+=q.vy;if(q.t>22){q.dead=true;parts.push({type:'score',x:q.x,y:q.y,text:'200',t:30});}}else if(q.type==='score'){q.y-=0.6;if(--q.t<=0)q.dead=true;}else if(q.type==='puff'){if(q.t>10)q.dead=true;}}parts=parts.filter(q=>!q.dead);
+function updParts(){for(const q of parts){q.t++;if(q.type==='debris'){q.vy+=0.3;q.x+=q.vx;q.y+=q.vy;if(q.y>260)q.dead=true;}else if(q.type==='coin'){q.vy+=0.35;q.y+=q.vy;if(q.t>22){q.dead=true;parts.push({type:'score',x:q.x,y:q.y,text:'200',t:30});}}else if(q.type==='score'){q.y-=0.6;if(--q.t<=0)q.dead=true;}else if(q.type==='puff'){if(q.t>10)q.dead=true;}else if(q.type==='dust'){q.x+=q.vx;q.y-=0.2;if(q.t>16)q.dead=true;}}parts=parts.filter(q=>!q.dead);
  for(const b of bumps)b.t++;bumps=bumps.filter(b=>b.t<10);}
 
 /* ---------------- PLAYER ---------------- */
@@ -716,7 +735,7 @@ function movePlayer(){const p=player;
  if(p.vx>0||(p.plat&&p.plat.dx>0)){const tx=Math.floor((p.x+p.w-1)/16);for(let ty=y0;ty<=y1;ty++)if(SOLID.has(gT(A,tx,ty))){p.x=tx*16-p.w;if(p.vx>0)p.vx=0;break;}}
  else if(p.vx<0||(p.plat&&p.plat.dx<0)){const tx=Math.floor(p.x/16);for(let ty=y0;ty<=y1;ty++)if(SOLID.has(gT(A,tx,ty))){p.x=(tx+1)*16;if(p.vx<0)p.vx=0;break;}}
  // Y
- p.y+=p.vy;const wasPlat=p.plat;p.plat=null;p.onGround=false;
+ p.landV=p.vy;p.wasG=p.onGround;p.y+=p.vy;const wasPlat=p.plat;p.plat=null;p.onGround=false;
  const x0=Math.floor(p.x/16),x1=Math.floor((p.x+p.w-1)/16);
  if(p.vy>=0){const ty=Math.floor((p.y+p.h)/16);for(let tx=x0;tx<=x1;tx++){const t=gT(A,tx,ty);if(SOLID.has(t)||(t===T.CLOUD&&p.prevB<=ty*16+0.5)){p.y=ty*16-p.h;p.vy=0;p.onGround=true;break;}}}
  else{const ty=Math.floor(p.y/16);const hits=[];for(let tx=x0;tx<=x1;tx++){const t=gT(A,tx,ty);if(SOLID.has(t)||(t===T.HIDDEN&&prevT>=(ty+1)*16-0.5))hits.push(tx);}
@@ -724,7 +743,8 @@ function movePlayer(){const p=player;
    if(hits.length===1&&x0!==x1){const tx=hits[0];const t=gT(A,tx,ty);if(t!==T.Q&&t!==T.HIDDEN){const ov=tx===x0?(tx+1)*16-p.x:p.x+p.w-tx*16;if(ov<=4){const nx=tx===x0?(tx+1)*16:tx*16-p.w;if(!boxHits(nx,p.y,p.w,p.h)){p.x=nx;corrected=true;}}}}
    if(!corrected){p.y=(ty+1)*16;p.vy=1;p.jumping=false;const cx=Math.floor((p.x+p.w/2)/16);bumpTile(hits.includes(cx)?cx:hits[0],ty);}}}
  if(p.vy>=0)for(const pl of A.plats){if(p.x+p.w>pl.x+1&&p.x<pl.x+pl.w-1&&p.prevB<=pl.y+Math.max(0,pl.dy||0)+1&&p.y+p.h>=pl.y){p.y=pl.y-p.h;p.vy=0;p.onGround=true;p.plat=pl;}}
- if(p.onGround){p.combo=0;}}
+ if(p.onGround){p.combo=0;if(!p.wasG&&p.landV>2.4)dust(p,3);if(p.skid&&(G.frame&3)===0)dust(p,1);else if(Math.abs(p.vx)>2.8&&(G.frame%7)===0)dust(p,1);}}
+function dust(p,n){for(let i=0;i<n;i++)parts.push({type:'dust',x:p.x+p.w/2+(i-(n-1)/2)*5,y:p.y+p.h-2,vx:(i-(n-1)/2)*0.5-p.vx*0.15,t:0});}
 function checkTiles(){const p=player;const x0=Math.floor(p.x/16),x1=Math.floor((p.x+p.w-1)/16),y0=Math.floor(p.y/16),y1=Math.floor((p.y+p.h-1)/16);
  for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){const t=gT(A,tx,ty);if(t===T.COIN){sT(A,tx,ty,T.E);addCoin();}else if(t===T.LAVA&&p.y+p.h>ty*16+4)killPlayer();}}
 function afterDeath(){G.lives--;G.power=0;if(G.lives<=0){setState('gameover');menuSel=0;stopSong();SFX.gameover();const s=loadSave();if(s){s.lives=5;s.score=0;s.power=0;s.coins=0;try{localStorage.setItem(SAVEKEY,JSON.stringify(s));}catch(e){}}}else goCard();}
@@ -797,15 +817,19 @@ const gradC={};
 function mixC(a,b,t){const pa=parseInt(a.slice(1),16),pb=parseInt(b.slice(1),16);const r=Math.round(((pa>>16)&255)*(1-t)+((pb>>16)&255)*t),g=Math.round(((pa>>8)&255)*(1-t)+((pb>>8)&255)*t),bl=Math.round((pa&255)*(1-t)+(pb&255)*t);return'rgb('+r+','+g+','+bl+')';}
 function halfDisc(cx,cy,r,col){ctx.fillStyle=col;for(let dy=0;dy<=r;dy++){const hw=Math.round(Math.sqrt(r*r-dy*dy));ctx.fillRect(Math.round(cx-hw),Math.round(cy-dy),hw*2,1);}}
 function disc(cx,cy,r,col){ctx.fillStyle=col;for(let dy=-r;dy<=r;dy++){const hw=Math.round(Math.sqrt(r*r-dy*dy));ctx.fillRect(Math.round(cx-hw),Math.round(cy+dy),hw*2,1);}}
-function cloudAt(x,y,s,P){disc(x,y+2,8*s,P.cloudS);disc(x-9*s,y+4,6*s,P.cloud);disc(x+9*s,y+4,6*s,P.cloud);disc(x,y,8*s,P.cloud);}
+function cloudAt(x,y,s,P){disc(x,y+3,8*s,P.cloudS);disc(x-9*s,y+5,6*s,P.cloudS);disc(x+9*s,y+5,6*s,P.cloudS);disc(x-9*s,y+4,6*s,P.cloud);disc(x+9*s,y+4,6*s,P.cloud);disc(x,y,8*s,P.cloud);disc(x-3*s,y-3*s,3*s,'#ffffff');}
 function drawBG(){const P=TS().P;
  const key=P.sky+P.sky2;if(!gradC[key]){const[c,x]=cnv(1,VH);for(let i=0;i<VH;i++){x.fillStyle=mixC(P.sky,P.sky2,i/VH);x.fillRect(0,i,1,1);}gradC[key]=c;}
  ctx.drawImage(gradC[key],0,0,VW,VH);
  if(P.stars){for(let i=0;i<50;i++){const sx=((hsh(i)*700-cam.x*0.1)%700+700)%700;if(sx<VW){ctx.fillStyle=((G.frame>>4)+i)%9?'#ffffff':'#6070a0';ctx.fillRect(sx|0,(16+hsh(i+99)*140)|0,1,1);}}disc(200-cam.x*0.02,50,10,'#f8f0c0');disc(204-cam.x*0.02,47,9,P.sky);}
  if(P.clouds||A.kind==='sky'){const par=0.25;const s0=Math.floor(cam.x*par/170)-1;for(let i=s0;i<s0+6;i++){const cx=i*170+hsh(i)*90-cam.x*par,cy=28+hsh(i+7)*50;cloudAt(cx,cy,1,P);}}
  if(A.kind==='sky'){const par=0.4;const s0=Math.floor(cam.x*par/90)-1;for(let i=s0;i<s0+9;i++){const cx=i*90+hsh(i+3)*40-cam.x*par;cloudAt(cx,222+hsh(i)*10,1.6,P);}}
- if(P.hills){const par=0.5;const s0=Math.floor(cam.x*par/230)-1;for(let i=s0;i<s0+5;i++){const hx=i*230+hsh(i+11)*100-cam.x*par,r=30+(hsh(i+5)*34|0);halfDisc(hx,208,r,P.hill);ctx.fillStyle=P.hillD;ctx.fillRect(Math.round(hx-4),208-r+10,2,3);ctx.fillRect(Math.round(hx+6),208-r+16,2,3);ctx.fillRect(Math.round(hx-10),208-r+20,2,3);}
-  const s1=Math.floor(cam.x*0.8/150)-1;for(let i=s1;i<s1+7;i++){const bx=i*150+hsh(i+21)*60-cam.x*0.8;halfDisc(bx,208,10,P.hillD);halfDisc(bx+12,208,8,P.hillD);}}
+ if(P.hills){const mp=0.12,m0=Math.floor(cam.x*mp/140)-1,mc=mixC(P.sky2,P.hillD,0.35),ms=mixC(P.sky2,'#ffffff',0.6);
+  for(let i=m0;i<m0+Math.ceil(VW/140)+3;i++){const mx=i*140+hsh(i+61)*60-cam.x*mp,mh=60+hsh(i+62)*50|0;
+   for(let dy=0;dy<mh;dy++){const hw=Math.round((dy+1)*1.25);const yy=208-mh+dy;ctx.fillStyle=dy<10?ms:(dy<12&&(dy+i)%2?ms:mc);ctx.fillRect(Math.round(mx-hw),yy,hw*2,1);ctx.fillStyle=mixC(P.sky2,P.hillD,0.5);ctx.fillRect(Math.round(mx),yy,hw,1);}}
+  ctx.fillStyle=mixC(P.sky2,'#ffffff',0.3);ctx.fillRect(0,196,VW,12);}
+ if(P.hills){const par=0.5;const s0=Math.floor(cam.x*par/230)-1;for(let i=s0;i<s0+5;i++){const hx=i*230+hsh(i+11)*100-cam.x*par,r=30+(hsh(i+5)*34|0);halfDisc(hx,208,r,P.hillD);halfDisc(hx-2,208,r-2,P.hill);ctx.fillStyle=mixC(P.hill,'#ffffff',0.28);for(let a=3.4;a<4.5;a+=0.12)ctx.fillRect(Math.round(hx-2+Math.cos(a)*(r-6)),Math.round(208+Math.sin(a)*(r-6)),2,1);ctx.fillStyle=P.hillD;ctx.fillRect(Math.round(hx-4),208-r+10,2,3);ctx.fillRect(Math.round(hx+6),208-r+16,2,3);ctx.fillRect(Math.round(hx-10),208-r+20,2,3);}
+  const s1=Math.floor(cam.x*0.8/150)-1;for(let i=s1;i<s1+7;i++){const bx=i*150+hsh(i+21)*60-cam.x*0.8;halfDisc(bx,208,10,P.hillD);halfDisc(bx+12,208,8,P.hillD);halfDisc(bx-1,207,8,P.hill);halfDisc(bx+11,207,6,P.hill);ctx.fillStyle=mixC(P.hill,'#ffffff',0.4);ctx.fillRect(Math.round(bx-4),200,3,1);ctx.fillRect(Math.round(bx+9),202,2,1);}}
  if(A.kind==='water'){const we=A.waterEnd*16-cam.x;ctx.fillStyle='rgba(255,255,255,0.06)';for(let i=0;i<5;i++){const rx=((i*70-cam.x*0.3)%350+350)%350-40;ctx.fillRect(rx,34,14,180);}
   for(let i=0;i<14;i++){const bx=((hsh(i)*400-cam.x*0.6)%400+400)%400,by=210-((G.frame*0.5+hsh(i+3)*200)%180);ctx.fillStyle='#a0d0ff';ctx.fillRect(bx|0,by|0,2,2);}
   ctx.fillStyle='#bfe0ff';for(let x=0;x<Math.min(VW,we);x+=4){const wy=31+Math.round(Math.sin((x+cam.x)/12+G.frame/15)*1.5);ctx.fillRect(x,wy,4,2);}
@@ -817,7 +841,7 @@ function drawTiles(){const ts=TS();const x0=Math.floor(cam.x/16),x1=x0+Math.ceil
   switch(t){case T.GROUND:img=(A.kind!=='castle'&&A.kind!=='under'&&gT(A,tx,ty-1)!==T.GROUND)?ts.groundTop:ts.ground;break;case T.BRICK:img=ts.brick;break;case T.Q:img=ts.q[[0,0,0,1,2,1][(G.frame>>3)%6]];break;case T.USED:img=ts.used;break;case T.HARD:img=ts.hard;break;
   case T.PTL:img=ts.ptl;break;case T.PTR:img=ts.ptr;break;case T.PL:img=ts.pl;break;case T.PR:img=ts.pr;break;case T.LAVA:img=ts.lava[(G.frame>>3)&3];break;case T.VINE:img=ts.vine;break;case T.BRIDGE:img=ts.bridge;break;case T.CLOUD:img=ts.cloud;break;
   case T.TREE:{const l=gT(A,tx-1,ty)!==T.TREE,r=gT(A,tx+1,ty)!==T.TREE;img=l&&r?ts.treeLR:l?ts.treeL:r?ts.treeR:ts.treeM;break;}case T.TRUNK:img=ts.trunk;break;case T.CORAL:img=ts.coral;break;case T.CANNON:img=ts.cannon;break;case T.CBASE:img=ts.cbase;break;
-  case T.COIN:{const w=[10,6,2,6][(G.frame>>3)&3];ctx.drawImage(SPR.coin,Math.round(tx*16-cam.x+8-w/2-0.5),ty*16,w,16);continue;}}
+  case T.COIN:{const w=[10,6,2,6][(G.frame>>3)&3];ctx.drawImage(SPR.coin,Math.round(tx*16-cam.x+8-w/2-0.5),ty*16,w,16);const sp=(G.frame+tx*13+ty*7)%60;if(sp<8){const sx=Math.round(tx*16-cam.x+11),sy=ty*16+3,l=sp<4?sp>>1:(8-sp)>>1;ctx.fillStyle='#fff';ctx.fillRect(sx,sy-l,1,l*2+1);ctx.fillRect(sx-l,sy,l*2+1,1);}continue;}}
   if(!img)continue;let oy=0;for(const b of bumps)if(b.tx===tx&&b.ty===ty)oy=-[0,3,5,6,6,5,4,3,2,1][b.t]||0;ctx.drawImage(img,Math.round(tx*16-cam.x),ty*16+oy);}}
 function dS(img,x,y){ctx.drawImage(img,Math.round(x-cam.x),Math.round(y));}
 function dSV(img,x,y){ctx.save();ctx.translate(Math.round(x-cam.x),Math.round(y)+img.height);ctx.scale(1,-1);ctx.drawImage(img,0,0);ctx.restore();}
@@ -862,7 +886,8 @@ function drawBars(){for(const b of A.bars){if(b.cx-cam.x<-60||b.cx-cam.x>VW+60)c
 function drawParts(){for(const q of parts){if(q.type==='debris'){const ts=TS();ctx.drawImage(ts.brick,0,0,8,8,Math.round(q.x-cam.x),Math.round(q.y),8,8);}
  else if(q.type==='coin'){const w=[10,6,2,6][(q.t>>1)&3];ctx.drawImage(SPR.coin,Math.round(q.x-cam.x+8-w/2),Math.round(q.y),w,16);}
  else if(q.type==='score')txt(q.text,q.x-cam.x,Math.round(q.y),'#fff',1,true);
- else if(q.type==='puff'){disc(q.x+4-cam.x,q.y+4,2+(q.t>>2),q.t&2?'#f8d030':'#fff');}}}
+ else if(q.type==='puff'){disc(q.x+4-cam.x,q.y+4,2+(q.t>>2),q.t&2?'#f8d030':'#fff');}
+ else if(q.type==='dust'){const r=q.t<8?1+(q.t>>2):3-((q.t-8)>>2);if(r>0)disc(q.x-cam.x,q.y,r,q.t<10?'#f4efe4':'#c8c0b0');}}}
 function drawHUD(){const q=VW/256;txt(CHARS[curChar].name,16*q,8);txt(String(G.score).padStart(6,'0'),16*q,17);txt('@',88*q,17,'#f8c830');txt('x'+String(G.coins).padStart(2,'0'),88*q+7,17);txt('WORLD',140*q,8);txt(G.world+'-'+G.stage,140*q+6,17);txt('TIME',VW-52,8);if(state==='play')txt(String(Math.max(0,G.time)).padStart(3,'0'),VW-48,17,G.time<100&&(G.frame&16)?'#f86050':'#fff');
  if(muted)txt('MUTE',VW-44,30,'#888');}
 function drawNPC(){if(!A.npc)return;const b=Math.sin(G.frame/10)*3;dS(SPR.npc,A.npc.x,A.npc.y-8+b);
